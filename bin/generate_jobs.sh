@@ -15,6 +15,8 @@ mkdir -p "$AUTO_CTL_DIR" "$LOGDIR"
 DB_CONN="${DB_CONN:-/@MBF_TNI}"
 JOBS_DETAIL_SEP="${JOBS_DETAIL_SEP:-auto}"
 AUTO_OVERWRITE_CTL="${AUTO_OVERWRITE_CTL:-0}"
+FILEDATE_COL="${FILEDATE_COL:-FILE_DATE}"   
+FILEDATE_FMT="${FILEDATE_FMT:-YYYYMMDD}"    
 
 if [[ ! -f "$DETAIL" ]]; then
   echo "Missing: $DETAIL"
@@ -179,6 +181,8 @@ EOF
   fi
 
   col_lines=()
+  filedate_line=""
+
   while IFS='|' read -r col dtype dlen prec scale dtmod; do
     col="$(echo "$col" | trim)"
     dtype="$(echo "$dtype" | trim)"
@@ -186,8 +190,26 @@ EOF
     prec="$(echo "$prec" | trim)"
     scale="$(echo "$scale" | trim)"
     [[ -z "$col" ]] && continue
+
+    # Nếu gặp cột FILEDATE_COL -> để cuối mapping
+    if [[ -n "$FILEDATE_COL" && "${col^^}" == "${FILEDATE_COL^^}" ]]; then
+      if [[ "$dtype" == "DATE" ]]; then
+        filedate_line="  $col DATE \"$FILEDATE_FMT\""
+      else
+        # nếu cột là VARCHAR2(8) thì cũng ok
+        filedate_line="  $col CHAR(8)"
+      fi
+      continue
+    fi
+
     col_lines+=("$(ctl_col_line "$col" "$dtype" "$dlen" "$prec" "$scale" "$DATE_FORMAT")")
   done <<< "$cols"
+
+  # append FILEDATE_COL xuống cuối
+  if [[ -n "$filedate_line" ]]; then
+    col_lines+=("$filedate_line")
+  fi
+
 
   {
     echo "-- AUTO-GENERATED: $ts"

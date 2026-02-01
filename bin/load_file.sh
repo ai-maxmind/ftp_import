@@ -36,6 +36,8 @@ exit
 SQL
 
 fname="$(basename "$LOCAL_PATH")"
+FILEDATE_COL="${FILEDATE_COL:-FILE_DATE}"   # phải khớp với generate_jobs.sh
+FILEDATE_VAL="$(echo "$fname" | grep -oE '_[0-9]{8}' | tail -n 1 | tr -d '_' || true)"
 ts="$(date +'%Y%m%d_%H%M%S')"
 sqlldr_log="$LOGDIR/sqlldr_${JOB}_${SERVER}_${ts}.log"
 badfile="$BAD/${fname}.bad"
@@ -94,6 +96,24 @@ if [[ "$LOCAL_PATH" =~ \.gz(\.txt)?$ ]]; then
   echo "Decompress gz -> $out"
   gunzip -c "$LOCAL_PATH" > "$out"
   data_path="$out"
+fi
+
+if [[ -n "$FILEDATE_VAL" && -n "$FILEDATE_COL" ]] && grep -qiE "^[[:space:]]*${FILEDATE_COL}\b" "$CTL_PATH"; then
+  # lấy delimiter từ ctl: FIELDS TERMINATED BY ...
+  ctl_line="$(grep -i "FIELDS[[:space:]]\+TERMINATED[[:space:]]\+BY" "$CTL_PATH" | head -n 1 || true)"
+  delim=""
+  if echo "$ctl_line" | grep -q "X'09'"; then
+    delim=$'\t'
+  else
+    # lấy ký tự trong '...'
+    delim="$(echo "$ctl_line" | sed -n "s/.*TERMINATED BY '\(.*\)'.*/\1/p")"
+  fi
+  [[ -z "$delim" ]] && delim=','
+
+  data_with_date="$TMP/${fname}.with_filedate"
+  echo "Append FILEDATE=$FILEDATE_VAL to data -> $data_with_date"
+  awk -v d="$delim" -v v="$FILEDATE_VAL" '{print $0 d v}' "$data_path" > "$data_with_date"
+  data_path="$data_with_date"
 fi
 
 # Run SQL*Loader
